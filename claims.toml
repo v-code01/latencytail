@@ -1,0 +1,51 @@
+# Every claim latencytail makes, each tied to the artifact that proves it.
+# Verify integrity with ./scripts/gate.sh; reproduce with ./reproduce.sh.
+
+[project]
+name = "latencytail"
+summary = "The latency cost of concurrent requests to a local llama.cpp inference server, measured closed-loop across concurrency levels and two model sizes. The cost has three regimes: a per-token batching tax below slot saturation, a jitter spike exactly at the slot count, and a steep queueing cliff beyond it - decode is deterministic everywhere except the saturation knee."
+language = "C++ (harness) and Python (analysis)"
+license = "MIT"
+oracles = "ground truth is monotonic-raw-clock wall time. The C++ client timestamps each streamed token's arrival to build the inter-token, TTFT, and end-to-end distributions; verify.py re-derives every quantile and regime from the raw per-request rows with its own plain-Python quantile, sharing no code with the harness or analyze.py. No model-quality judgement."
+
+[[claim]]
+id = "pre-registered-prediction"
+statement = "Three predictions were committed to git (PREREG.md) before the authoritative run. Prediction 1 (inter-token jitter flat and < 1.5x at every concurrency) was FALSIFIED: the higher-powered run found jitter spikes to 2.24-2.67x exactly at the slot-saturation point while staying ~1.2x elsewhere. Predictions 2 (batching tax) and 3 (queueing cliff) held. The falsification and the resulting three-regime picture are reported in full; PREREG.md is not edited after the results."
+evidence = "PREREG.md (committed before results); README pre-registration section; bench_results/frontier.md."
+status = "verified"
+
+[[claim]]
+id = "batching-tax-below-saturation"
+statement = "Below slot saturation, concurrency levies a per-token batching tax: median inter-token latency grows from 6.2ms (C=1) to 18.4ms (C=4) for the 1.5B and 3.7ms to 6.7ms for the 0.5B, then saturates - from C=4 to C=12 the per-token median barely moves."
+evidence = "bench_results/frontier.md gap_p50 column; tools/verify.py asserts gap_p50 at the slot count exceeds C=1 by >1.3x."
+status = "verified"
+
+[[claim]]
+id = "jitter-spike-at-saturation"
+statement = "Exactly at the slot count (C=4), inter-token jitter (p99/p50) spikes to 2.24 (1.5B) and 2.67 (0.5B), versus ~1.2-1.3 at every other concurrency. It is the maximal-jitter point for both models and reproduces across all three repeats: at saturation the batch is full but not queueing, so its composition churns and periodically costs a longer decode step."
+evidence = "bench_results/frontier.md jitter column; tools/verify.py asserts jitter at the slot count exceeds 1.8 and is the argmax over concurrency, for both models."
+status = "verified"
+
+[[claim]]
+id = "queueing-cliff-past-saturation"
+statement = "Past the slot count, per-token latency and jitter both flatten and the whole additional cost is queueing: median TTFT climbs from 27ms (C=1) to 2529ms (C=12) for the 1.5B (93x) and 13ms to 949ms for the 0.5B (75x), while a token once flowing arrives as smoothly as at C=1."
+evidence = "bench_results/frontier.md ttft_p50 column; tools/verify.py asserts top-concurrency median TTFT exceeds C=1 by >=10x."
+status = "verified"
+
+[[claim]]
+id = "client-is-not-the-bottleneck"
+statement = "The measured latency is the server's, not the client's: the C++ client uses true OS-thread concurrency (blocked on recv, I/O-bound), and solo client-side inter-token latency (6.15ms) matches the server's own reported timing (~6.3ms), so the client does not manufacture the latency it measures."
+evidence = "src/httpstream.hpp and src/latbench.cpp (one blocking request per thread); README limitations; the C=1 gap_p50 agreeing with server timings."
+status = "verified"
+
+[[claim]]
+id = "no-overclaim"
+statement = "One backend, one build, 4 slots, two model sizes, closed-loop, n_predict=64. Not a claim about other backends, slot counts, or open-loop arrivals. The slot count is read from configuration, not inferred; the saturation-knee mechanism is argued to generalize to any fixed batch-width scheduler but only measured here. The adversarial review is in REVIEW.md."
+evidence = "README limitations + falsifiers; REVIEW.md."
+status = "verified"
+
+[[claim]]
+id = "clean-build"
+statement = "The C++ harness builds with -Wall -Wextra -Werror and zero warnings, its unit tests pass, the analysis is ruff-clean and mypy --strict clean, the Python tests pass, sources are pure ASCII, the independent verify passes, and no private operating-environment details are present."
+evidence = "scripts/gate.sh."
+status = "verified"
